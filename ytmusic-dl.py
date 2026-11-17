@@ -493,9 +493,11 @@ def ConvertAudioStream(song, tempDir, ogAudioStreamsDir, audioStreamsDir):
     if not os.path.exists(ogStreamPath):
         PrintError(f"FATAL OG stream does not exist at {ogStreamPath}")
         return
-    RunCommand(f"ffmpeg -i \"{ogStreamPath}\" -c:a aac -ac 2 -y -nostdin \"{streamTempPath}\"", echo=True)
+    RunCommand(f"ffmpeg -i \"{ogStreamPath}\" -c:a aac -ac 2 -movflags +faststart -y -nostdin \"{streamTempPath}\"", echo=True)
     os.rename(streamTempPath, streamPath)
     song['src'] = PathToClientUrl(streamPath)
+
+
 
 def Main():
     if not os.path.exists("./database"):

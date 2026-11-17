@@ -1,6 +1,7 @@
 /database/
 /env/
 /client_secrets.json
+/client_secrets_backup.json
 /playlist_selection.json
 /relocation_db.json
 /requested_videos.json
