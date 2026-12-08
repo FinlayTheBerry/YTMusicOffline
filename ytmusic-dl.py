@@ -12,16 +12,18 @@
 # User Settings
 # To get the latest user agent from your browser run the following in the developer console:
 # console.log(navigator.userAgent);
-UserAgent = "Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/20100101 Firefox/159.0"
-TraceMinDelay = 0.5
-TraceMaxDelay = 1.0
-ThumbnailDownloadMinDelay = 0.0
-ThumbnailDownloadMaxDelay = 0.5
-AudioStreamDownloadMinDelay = 0.0
-AudioStreamDownloadMaxDelay = 5.0
-SongDownloadRateLimit = 1_000_000
-SegmentDownloadMinDelay = 0.0
-SegmentDownloadMaxDelay = 5.0
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/20100101 Firefox/159.0"
+TRACE_MIN_DELAY = 0.5
+TRACE_MAX_DELAY = 1.0
+THUMBNAIL_DOWNLOAD_MIN_DELAY = 0.0
+THUMBNAIL_DOWNLOAD_MAX_DELAY = 0.5
+AUDIO_STREAM_DOWNLOAD_MIN_DELAY = 0.0
+AUDIO_STREAM_DOWNLOAD_MAX_DELAY = 5.0
+SONG_DOWNLOAD_RATE_LIMIT = 1_000_000
+SEGMENT_DOWNLOAD_MIN_DELAY = 0.0
+SEGMENT_DOWNLOAD_MAX_DELAY = 5.0
+DATABASE_FOLDER_PATH = "/finserv/public_html/Music/database/"
+CACHE_FOLDER_PATH = "/important_data/Coding/General/YTMusicOffline/YTMusicOffline/"
 
 
 
@@ -86,12 +88,9 @@ def RandomSleep(minSeconds, maxSeconds):
     time.sleep(duration)
 def PathToClientUrl(filePath):
     filePath = os.path.realpath(filePath)
-    databaseDir = os.path.realpath("database")
-    clientDir = os.path.realpath("client")
+    databaseDir = os.path.realpath(DATABASE_FOLDER_PATH)
     if not "..\\" in os.path.relpath(filePath, databaseDir):
         return "/database/" + os.path.relpath(filePath, databaseDir).replace("\\", "/")
-    if not "..\\" in os.path.relpath(filePath, clientDir):
-        return "/" + os.path.relpath(filePath, clientDir).replace("\\", "/")
     raise Exception(f"{filePath} is not within the client or database folders and therefore is innaccesable to the client.")
 def DeserializeJson(jsonStr):
     return json.loads(jsonStr)
@@ -136,13 +135,13 @@ os.chdir(os.path.dirname(os.path.realpath(__file__)))
 
 
 def AuthApi():
-    clientSecretsPath = os.path.realpath("./client_secrets.json")
+    clientSecretsPath = os.path.join(CACHE_FOLDER_PATH, "client_secrets.json")
     if not os.path.exists(clientSecretsPath):
-        raise Exception("./client_secrets.json does not exist next to ytmusic-dl.py. See README.md for Google Cloud Platform setup.")
+        raise Exception(f"{clientSecretsPath} does not exist next to ytmusic-dl.py. See README.md for Google Cloud Platform setup.")
 
     credentials = None
 
-    userSecretsPath = os.path.realpath("./user_secrets.json")
+    userSecretsPath = os.path.join(CACHE_FOLDER_PATH, "user_secrets.json")
     if os.path.exists(userSecretsPath):
         credentials = Credentials.from_authorized_user_file(userSecretsPath, [ "https://www.googleapis.com/auth/youtube.readonly" ])
         if credentials.expired:
@@ -295,7 +294,7 @@ def IsVideoUnavailable(videoInfo):
 def TraceVideo(videoId):
     musicUrl = f"https://music.youtube.com/watch?v={videoId}"
     marker = "ytcfg.set("
-    headers = { "User-Agent": UserAgent }
+    headers = { "User-Agent": USER_AGENT }
     response = requests.get(musicUrl, headers=headers)
     response.raise_for_status()
     response_text = response.text
@@ -331,7 +330,7 @@ def TraceUnavailableVideos(traceNeededVideoIds, relocationDB):
     progress = 0
     for videoId in traceNeededVideoIds:
         if progress != 0:
-            RandomSleep(TraceMinDelay, TraceMaxDelay)
+            RandomSleep(TRACE_MIN_DELAY, TRACE_MAX_DELAY)
         tracedVideoId = TraceVideo(videoId)
         if tracedVideoId == None:
             PrintWarning(f"Unable to trace unavailable video with video Id {videoId}.")
@@ -433,7 +432,7 @@ def DownloadOgAudioStream(song, tempDir, ogAudioStreamsDir):
         "outtmpl": os.path.join(tempDir, f"{streamTempPathNoExt}.%(ext)s"),
         "nooverwrites": True,
         "force_overwrites": False,
-        "continuedl": False,
+        "continued": False,
         "abort_on_error": True,
         "ignoreerrors": False,
         "abort_on_unavailable_fragments": True,
@@ -441,9 +440,9 @@ def DownloadOgAudioStream(song, tempDir, ogAudioStreamsDir):
         "retries": 0,
         "fragment_retries": 0,
         "skip_unavailable_fragments": False,
-        "sleep_interval": SegmentDownloadMinDelay,
-        "max_sleep_interval": SegmentDownloadMaxDelay,
-        "ratelimit": SongDownloadRateLimit,
+        "sleep_interval": SEGMENT_DOWNLOAD_MIN_DELAY,
+        "max_sleep_interval": SEGMENT_DOWNLOAD_MAX_DELAY,
+        "ratelimit": SONG_DOWNLOAD_RATE_LIMIT,
         "remote_components": [ "ejs:github" ],
     }
     targetUrls = [ song['srcUrl'] ]
@@ -500,31 +499,29 @@ def ConvertAudioStream(song, tempDir, ogAudioStreamsDir, audioStreamsDir):
 
 
 def Main():
-    if not os.path.exists("./database"):
-        os.mkdir("./database")
     defaultSongDatabase = []
-    songDatabase = DeserializeJson(ReadFile("./database/database.json", defaultContents=SerializeJson(defaultSongDatabase, compact=True)))
+    songDatabase = DeserializeJson(ReadFile(os.path.join(DATABASE_FOLDER_PATH, "database.json"), defaultContents=SerializeJson(defaultSongDatabase, compact=True)))
 
     if True: # Add new songs to database from YouTube API or leave untouched
         youtubeApi = AuthApi()
 
         defaultPlaylistSelection = { "state": {}, "default": True, "selected": [] }
-        playlistSelection = DeserializeJson(ReadFile("./playlist_selection.json", defaultContents=SerializeJson(defaultPlaylistSelection, compact=True)))
+        playlistSelection = DeserializeJson(ReadFile(os.path.join(CACHE_FOLDER_PATH, "playlist_selection.json"), defaultContents=SerializeJson(defaultPlaylistSelection, compact=True)))
         if True: # Get latest playlists and customize selection or use previous list
             SelectPlaylists(EnumMyPlaylists(youtubeApi, False, True, False), playlistSelection)
-            WriteFile("./playlist_selection.json", SerializeJson(playlistSelection, compact=True))
+            WriteFile(os.path.join(CACHE_FOLDER_PATH, "playlist_selection.json"), SerializeJson(playlistSelection, compact=True))
 
         defaultRequestedVideos = []
-        requestedVideos = DeserializeJson(ReadFile("./requested_videos.json", defaultContents=SerializeJson(defaultRequestedVideos, compact=True)))
+        requestedVideos = DeserializeJson(ReadFile(os.path.join(CACHE_FOLDER_PATH, "requested_videos.json"), defaultContents=SerializeJson(defaultRequestedVideos, compact=True)))
         if True: # Fetch playlist contents or use previous list of needed videos
             print("Fetching playlist contents...")
             requestedVideos = list(set(requestedVideos + EnumPlaylistsContents(youtubeApi, playlistSelection['selected'])))
-            WriteFile("./requested_videos.json", SerializeJson(requestedVideos, compact=True))
+            WriteFile(os.path.join(CACHE_FOLDER_PATH, "requested_videos.json"), SerializeJson(requestedVideos, compact=True))
 
         defaultVideoInfoDB = {}
-        videoInfoDB = DeserializeJson(ReadFile("./video_info_db.json", defaultContents=SerializeJson(defaultVideoInfoDB, compact=True)))
+        videoInfoDB = DeserializeJson(ReadFile(os.path.join(CACHE_FOLDER_PATH, "video_info_db.json"), defaultContents=SerializeJson(defaultVideoInfoDB, compact=True)))
         defaultRelocationDB = {}
-        relocationDB = DeserializeJson(ReadFile("./relocation_db.json", defaultContents=SerializeJson(defaultRelocationDB, compact=True)))
+        relocationDB = DeserializeJson(ReadFile(os.path.join(CACHE_FOLDER_PATH, "relocation_db.json"), defaultContents=SerializeJson(defaultRelocationDB, compact=True)))
         while True: # Get video info and trace relocations
             didSomething = False
 
@@ -536,7 +533,7 @@ def Main():
             print("Fetching video info for all videos currently without info...")
             if len(infoNeededVideoIds) > 0:
                 GetVideoInfo(youtubeApi, infoNeededVideoIds, videoInfoDB)
-                WriteFile("./video_info_db.json", SerializeJson(videoInfoDB, compact=True))
+                WriteFile(os.path.join(CACHE_FOLDER_PATH, "video_info_db.json"), SerializeJson(videoInfoDB, compact=True))
                 didSomething = True
 
             # Build list of videos which need to be traced
@@ -546,7 +543,7 @@ def Main():
             print("Tracing unavailable videos to see if they were redirected...")
             if len(traceNeededVideoIds) > 0:
                 TraceUnavailableVideos(traceNeededVideoIds, relocationDB)
-                WriteFile("./relocation_db.json", SerializeJson(relocationDB, compact=True))
+                WriteFile(os.path.join(CACHE_FOLDER_PATH, "relocation_db.json"), SerializeJson(relocationDB, compact=True))
                 didSomething = True
 
             # If we didn't do anything this round then exit loop
@@ -555,13 +552,13 @@ def Main():
 
         print("Extracting song info from video info...")
         AddNewVideosToSongDatabase(videoInfoDB, relocationDB, songDatabase)
-        WriteFile("./database/database.json", SerializeJson(songDatabase, compact=True))
+        WriteFile(os.path.join(DATABASE_FOLDER_PATH, "database.json"), SerializeJson(songDatabase, compact=True))
 
     if True: # Download thumbnails for songs without one
         print("Downloading thumbnails for songs without a thumbnail...")
-        thumbnailsDir = os.path.realpath("database/thumbnails")
+        thumbnailsDir = os.path.join(DATABASE_FOLDER_PATH, "thumbnails")
         os.makedirs(thumbnailsDir, exist_ok=True)
-        tempDir = os.path.realpath("database/temp")
+        tempDir = os.path.join(DATABASE_FOLDER_PATH, "temp")
         os.makedirs(tempDir, exist_ok=True)
 
         existingFiles = set()
@@ -584,18 +581,18 @@ def Main():
         progress = 0
         for song in songsInNeedOfThumbnails:
             DownloadThumbnail(song, tempDir, thumbnailsDir)
-            WriteFile("./database/database.json", SerializeJson(songDatabase, compact=True))
+            WriteFile(os.path.join(DATABASE_FOLDER_PATH, "database.json"), SerializeJson(songDatabase, compact=True))
             progress += 1
             print(f"Progress: {progress} of {len(songsInNeedOfThumbnails)}...")
-            RandomSleep(ThumbnailDownloadMinDelay, ThumbnailDownloadMaxDelay)
+            RandomSleep(THUMBNAIL_DOWNLOAD_MIN_DELAY, THUMBNAIL_DOWNLOAD_MAX_DELAY)
 
         os.rmdir(tempDir)
 
     if True: # Download original audio streams for songs without one
         print("Downloading audio stream for songs without an audio stream...")
-        ogAudioStreamsDir = os.path.realpath("database/og_songs")
+        ogAudioStreamsDir = os.path.join(DATABASE_FOLDER_PATH, "og_songs")
         os.makedirs(ogAudioStreamsDir, exist_ok=True)
-        tempDir = os.path.realpath("database/temp")
+        tempDir = os.path.join(DATABASE_FOLDER_PATH, "temp")
         os.makedirs(tempDir, exist_ok=True)
 
         existingFiles = set()
@@ -619,20 +616,19 @@ def Main():
         progress = 0
         for song in songsInNeedOfOgAudioStreams:
             DownloadOgAudioStream(song, tempDir, ogAudioStreamsDir)
-            WriteFile("./database/database.json", SerializeJson(songDatabase, compact=True))
+            WriteFile(os.path.join(DATABASE_FOLDER_PATH, "database.json"), SerializeJson(songDatabase, compact=True))
             progress += 1
             print(f"Progress: {progress} of {len(songsInNeedOfOgAudioStreams)}...")
-            RandomSleep(AudioStreamDownloadMinDelay, AudioStreamDownloadMaxDelay)
+            RandomSleep(AUDIO_STREAM_DOWNLOAD_MIN_DELAY, AUDIO_STREAM_DOWNLOAD_MAX_DELAY)
 
         os.rmdir(tempDir)
 
     if True: # Convert original audio streams to universal codec
         print("Encoding audio streams into univerisal codec...")
-        ogAudioStreamsDir = os.path.realpath("database/og_songs")
-        os.makedirs(ogAudioStreamsDir, exist_ok=True)
-        audioStreamsDir = os.path.realpath("database/songs")
+        ogAudioStreamsDir = os.path.join(DATABASE_FOLDER_PATH, "og_songs")
+        audioStreamsDir = os.path.join(DATABASE_FOLDER_PATH, "songs")
         os.makedirs(audioStreamsDir, exist_ok=True)
-        tempDir = os.path.realpath("database/temp")
+        tempDir = os.path.join(DATABASE_FOLDER_PATH, "temp")
         os.makedirs(tempDir, exist_ok=True)
 
         existingFiles = set()
@@ -656,7 +652,7 @@ def Main():
         progress = 0
         for song in songsInNeedOfAudioStreams:
             ConvertAudioStream(song, tempDir, ogAudioStreamsDir, audioStreamsDir)
-            WriteFile("./database/database.json", SerializeJson(songDatabase, compact=True))
+            WriteFile(os.path.join(DATABASE_FOLDER_PATH, "database.json"), SerializeJson(songDatabase, compact=True))
             progress += 1
             print(f"Progress: {progress} of {len(songsInNeedOfAudioStreams)}...")
 
